@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Fix equality impl
+
 ## 0.2.0 - 2026/08/03
 
 ### Added

@@ -67,18 +67,7 @@ where
 {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
-            (Inner::Simple(left), Inner::Simple(right)) => left == right,
-            (
-                Inner::Message(left_kind, left_message),
-                Inner::Message(right_kind, right_message),
-            ) => left_kind == right_kind && left_message == right_message,
-            #[cfg(feature = "alloc")]
-            (Inner::Custom(left), Inner::Custom(right)) => {
-                left.kind == right.kind && left.message == right.message
-            }
-            _ => false,
-        }
+        self.kind_ref() == other.kind_ref() && self.message() == other.message()
     }
 }
 
@@ -144,6 +133,24 @@ impl<K> Error<K> {
     pub const fn with_static_message(kind: K, message: &'static str) -> Self {
         Self(Inner::Message(kind, message))
     }
+
+    const fn kind_ref(&self) -> &K {
+        match &self.0 {
+            Inner::Simple(k) => k,
+            Inner::Message(k, ..) => k,
+            #[cfg(feature = "alloc")]
+            Inner::Custom(c) => &c.kind,
+        }
+    }
+
+    fn message(&self) -> Option<&str> {
+        match &self.0 {
+            Inner::Simple(_) => None,
+            Inner::Message(_, msg) => Some(msg),
+            #[cfg(feature = "alloc")]
+            Inner::Custom(c) => Some(c.message.as_ref()),
+        }
+    }
 }
 
 impl<K> Error<K>
@@ -153,12 +160,7 @@ where
     /// Returns the error kind.
     #[inline]
     pub const fn kind(&self) -> K {
-        match &self.0 {
-            Inner::Simple(kind) => *kind,
-            Inner::Message(kind, _) => *kind,
-            #[cfg(feature = "alloc")]
-            Inner::Custom(e) => e.kind,
-        }
+        *self.kind_ref()
     }
 }
 
@@ -181,5 +183,62 @@ impl<K> From<(K, Box<dyn error::Error + Send + Sync>)> for Error<K> {
     #[inline]
     fn from((kind, error): (K, Box<dyn error::Error + Send + Sync>)) -> Self {
         Self::new(kind, error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    define_kind! {
+        exhaustive
+        pub ErrorKind {
+            Invalid => "input is invalid",
+            Other => "other error",
+        }
+    }
+
+    #[test]
+    fn test_eq() {
+        // Same variants compare equal.
+        assert_eq!(
+            Error::simple(ErrorKind::Invalid),
+            Error::simple(ErrorKind::Invalid)
+        );
+        assert_ne!(
+            Error::simple(ErrorKind::Invalid),
+            Error::simple(ErrorKind::Other)
+        );
+
+        // Static messages compare by kind and message.
+        let message = Error::with_static_message(ErrorKind::Invalid, "message");
+        assert_eq!(
+            message,
+            Error::with_static_message(ErrorKind::Invalid, "message")
+        );
+        assert_ne!(
+            message,
+            Error::with_static_message(ErrorKind::Invalid, "other")
+        );
+
+        // A static message equals a custom error with the same kind and
+        // message, regardless of representation.
+        #[cfg(feature = "alloc")]
+        let custom = Error::new(ErrorKind::Invalid, "message");
+        #[cfg(feature = "alloc")]
+        assert_eq!(message, custom);
+
+        // Kind still participates.
+        #[cfg(feature = "alloc")]
+        assert_ne!(message, Error::new(ErrorKind::Other, "message"));
+
+        // Message still participates.
+        #[cfg(feature = "alloc")]
+        assert_ne!(message, Error::new(ErrorKind::Invalid, "other"));
+
+        // A simple error has no message, so it differs from any error with a message.
+        assert_ne!(Error::simple(ErrorKind::Invalid), message);
+        #[cfg(feature = "alloc")]
+        assert_ne!(Error::simple(ErrorKind::Invalid), custom);
     }
 }
