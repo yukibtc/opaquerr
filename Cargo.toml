@@ -1,6 +1,6 @@
 [package]
 name = "opaquerr"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Opaque error type with a user-defined kind."
 authors = ["Yuki Kishimoto <yukikishimoto@protonmail.com>"]
